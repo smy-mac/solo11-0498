@@ -1,0 +1,251 @@
+[
+  {
+    "op": "road configure",
+    "input": {
+      "command_id": "late-ice-1",
+      "actor": "调度员",
+      "at": "2026-01-08T08:00:00Z",
+      "received_at": "2026-01-08T08:00:00Z",
+      "expected_version": 0,
+      "direction": "冷路",
+      "length": 100,
+      "physical_width": 450,
+      "single_width": 200,
+      "normal_width": 300,
+      "max_snow": 2,
+      "evidence_minutes": 120,
+      "retest_minutes": 30,
+      "allowed_materials": [
+        "盐水"
+      ],
+      "valid_from": "2026-01-08T08:00:00Z",
+      "valid_until": "2026-01-08T09:00:00Z"
+    }
+  },
+  {
+    "op": "road configure",
+    "input": {
+      "command_id": "late-ice-2",
+      "actor": "调度员",
+      "at": "2026-01-08T08:00:00Z",
+      "received_at": "2026-01-08T08:00:00Z",
+      "expected_version": 1,
+      "direction": "冷路",
+      "length": 100,
+      "physical_width": 450,
+      "single_width": 200,
+      "normal_width": 350,
+      "max_snow": 2,
+      "evidence_minutes": 120,
+      "retest_minutes": 30,
+      "allowed_materials": [
+        "盐水"
+      ],
+      "valid_from": "2026-01-08T09:00:00Z"
+    }
+  },
+  {
+    "op": "road configure",
+    "input": {
+      "command_id": "late-ice-3",
+      "actor": "调度员",
+      "at": "2026-01-08T08:00:00Z",
+      "received_at": "2026-01-08T08:00:00Z",
+      "expected_version": 2,
+      "direction": "冷路",
+      "length": 100,
+      "physical_width": 450,
+      "single_width": 200,
+      "normal_width": 300,
+      "max_snow": 2,
+      "evidence_minutes": 120,
+      "retest_minutes": 30,
+      "allowed_materials": [
+        "盐水"
+      ],
+      "valid_from": "2026-01-08T08:59:00Z",
+      "valid_until": "2026-01-08T09:01:00Z"
+    },
+    "error": "RULE_OVERLAP"
+  },
+  {
+    "op": "work vehicle",
+    "input": {
+      "command_id": "late-ice-4",
+      "actor": "调度员",
+      "at": "2026-01-08T08:00:00Z",
+      "received_at": "2026-01-08T08:00:00Z",
+      "expected_version": 0,
+      "vehicle": "冷路车",
+      "capacity": 4000
+    }
+  },
+  {
+    "op": "work blade",
+    "input": {
+      "command_id": "late-ice-5",
+      "actor": "调度员",
+      "at": "2026-01-08T08:00:00Z",
+      "received_at": "2026-01-08T08:00:00Z",
+      "expected_version": 1,
+      "vehicle": "冷路车",
+      "blade": "冷路车刀",
+      "rated": 350,
+      "wear_per_pass": 20
+    }
+  },
+  {
+    "op": "work shift-open",
+    "input": {
+      "command_id": "late-ice-6",
+      "actor": "调度员",
+      "at": "2026-01-08T08:00:00Z",
+      "received_at": "2026-01-08T08:00:00Z",
+      "expected_version": 0,
+      "shift": "冷班",
+      "vehicle": "冷路车",
+      "crew": "冷班员",
+      "end_at": "2026-01-08T09:00:00Z",
+      "budget": 60
+    }
+  },
+  {
+    "op": "work dispatch",
+    "input": {
+      "command_id": "late-ice-7",
+      "actor": "调度员",
+      "at": "2026-01-08T08:02:00Z",
+      "received_at": "2026-01-08T08:02:00Z",
+      "expected_version": 0,
+      "vehicle": "冷路车",
+      "shift": "冷班",
+      "order": "初雪",
+      "items": [
+        {
+          "direction": "冷路",
+          "start": 0,
+          "end": 100,
+          "minutes": 10,
+          "passes": 1,
+          "target_width": 300
+        }
+      ]
+    }
+  },
+  {
+    "op": "work receipt",
+    "input": {
+      "command_id": "late-ice-8",
+      "actor": "调度员",
+      "at": "2026-01-08T08:06:00Z",
+      "received_at": "2026-01-08T08:06:00Z",
+      "expected_version": 1,
+      "order": "初雪",
+      "item": "初雪/1",
+      "start": 0,
+      "end": 100,
+      "start_at": "2026-01-08T08:04:00Z",
+      "end_at": "2026-01-08T08:05:00Z",
+      "minutes": 1,
+      "receipt": "初次验收",
+      "clear": "success",
+      "passes": 1,
+      "width": 320,
+      "snow": 0,
+      "ice": false
+    }
+  },
+  {
+    "op": "road assess",
+    "input": {
+      "command_id": "late-ice-9",
+      "actor": "调度员",
+      "at": "2026-01-08T08:07:00Z",
+      "received_at": "2026-01-08T08:07:00Z",
+      "expected_version": 2,
+      "direction": "冷路"
+    }
+  },
+  {
+    "op": "road observe",
+    "input": {
+      "command_id": "late-ice-10",
+      "actor": "调度员",
+      "at": "2026-01-08T08:08:00Z",
+      "received_at": "2026-01-08T08:08:00Z",
+      "expected_version": 3,
+      "direction": "冷路",
+      "start": 0,
+      "end": 100,
+      "width": 150,
+      "snow": 20,
+      "ice": false,
+      "sample_at": "2026-01-08T08:03:00Z"
+    }
+  },
+  {
+    "op": "road observe",
+    "input": {
+      "command_id": "late-ice-11",
+      "actor": "调度员",
+      "at": "2026-01-08T08:09:00Z",
+      "received_at": "2026-01-08T08:09:00Z",
+      "expected_version": 3,
+      "direction": "冷路",
+      "start": 0,
+      "end": 20,
+      "width": 320,
+      "snow": 0,
+      "ice": true,
+      "sample_at": "2026-01-08T08:06:00Z",
+      "acceptance": "初次验收",
+      "observation": "冰情异议"
+    }
+  },
+  {
+    "op": "work dispatch",
+    "input": {
+      "command_id": "late-ice-12",
+      "actor": "调度员",
+      "at": "2026-01-08T08:10:00Z",
+      "received_at": "2026-01-08T08:10:00Z",
+      "expected_version": 0,
+      "vehicle": "冷路车",
+      "shift": "冷班",
+      "order": "复作",
+      "items": [
+        {
+          "direction": "冷路",
+          "start": 0,
+          "end": 20,
+          "minutes": 10,
+          "passes": 1,
+          "target_width": 300,
+          "rework": "冰情异议"
+        }
+      ]
+    }
+  },
+  {
+    "op": "work receipt",
+    "input": {
+      "command_id": "late-ice-13",
+      "actor": "调度员",
+      "at": "2026-01-08T08:13:00Z",
+      "received_at": "2026-01-08T08:13:00Z",
+      "expected_version": 1,
+      "order": "复作",
+      "item": "复作/1",
+      "start": 0,
+      "end": 20,
+      "start_at": "2026-01-08T08:11:00Z",
+      "end_at": "2026-01-08T08:12:00Z",
+      "minutes": 1,
+      "clear": "success",
+      "passes": 1,
+      "width": 320,
+      "snow": 0,
+      "ice": false
+    }
+  }
+]

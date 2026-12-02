@@ -1,0 +1,125 @@
+[
+  {
+    "op": "road configure",
+    "input": {
+      "command_id": "roads-only-1",
+      "actor": "调度员",
+      "at": "2026-01-08T08:00:00Z",
+      "received_at": "2026-01-08T08:00:00Z",
+      "expected_version": 0,
+      "direction": "独立路",
+      "length": 100,
+      "physical_width": 450,
+      "single_width": 200,
+      "normal_width": 300,
+      "max_snow": 2,
+      "evidence_minutes": 120,
+      "retest_minutes": 30,
+      "allowed_materials": [
+        "盐水"
+      ],
+      "valid_from": "2026-01-08T08:00:00Z",
+      "valid_until": "2026-01-08T09:00:00Z"
+    }
+  },
+  {
+    "op": "road configure",
+    "input": {
+      "command_id": "roads-only-2",
+      "actor": "调度员",
+      "at": "2026-01-08T08:00:00Z",
+      "received_at": "2026-01-08T08:00:00Z",
+      "expected_version": 1,
+      "direction": "独立路",
+      "length": 100,
+      "physical_width": 450,
+      "single_width": 200,
+      "normal_width": 350,
+      "max_snow": 2,
+      "evidence_minutes": 120,
+      "retest_minutes": 30,
+      "allowed_materials": [
+        "盐水"
+      ],
+      "valid_from": "2026-01-08T09:00:00Z"
+    }
+  },
+  {
+    "op": "road configure",
+    "input": {
+      "command_id": "roads-only-3",
+      "actor": "调度员",
+      "at": "2026-01-08T08:00:00Z",
+      "received_at": "2026-01-08T08:00:00Z",
+      "expected_version": 2,
+      "direction": "独立路",
+      "length": 100,
+      "physical_width": 450,
+      "single_width": 200,
+      "normal_width": 300,
+      "max_snow": 2,
+      "evidence_minutes": 120,
+      "retest_minutes": 30,
+      "allowed_materials": [
+        "盐水"
+      ],
+      "valid_from": "2026-01-08T08:30:00Z",
+      "valid_until": "2026-01-08T08:59:00Z"
+    },
+    "error": "RULE_OVERLAP"
+  },
+  {
+    "op": "road observe",
+    "input": {
+      "command_id": "roads-only-4",
+      "actor": "调度员",
+      "at": "2026-01-08T08:04:00Z",
+      "received_at": "2026-01-08T08:04:00Z",
+      "expected_version": 2,
+      "direction": "独立路",
+      "start": 0,
+      "end": 100,
+      "width": 330,
+      "snow": 0,
+      "ice": false
+    }
+  },
+  {
+    "op": "road assess",
+    "input": {
+      "command_id": "roads-only-5",
+      "actor": "调度员",
+      "at": "2026-01-08T08:05:00Z",
+      "received_at": "2026-01-08T08:05:00Z",
+      "expected_version": 2,
+      "direction": "独立路"
+    }
+  },
+  {
+    "op": "road observe",
+    "input": {
+      "command_id": "roads-only-6",
+      "actor": "调度员",
+      "at": "2026-01-08T08:06:00Z",
+      "received_at": "2026-01-08T08:06:00Z",
+      "expected_version": 3,
+      "direction": "独立路",
+      "start": 0,
+      "end": 100,
+      "width": 330,
+      "snow": 0,
+      "ice": true
+    }
+  },
+  {
+    "op": "road assess",
+    "input": {
+      "command_id": "roads-only-7",
+      "actor": "调度员",
+      "at": "2026-01-08T08:06:00Z",
+      "received_at": "2026-01-08T08:06:00Z",
+      "expected_version": 3,
+      "direction": "独立路"
+    }
+  }
+]

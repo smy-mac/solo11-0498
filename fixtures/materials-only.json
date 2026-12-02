@@ -1,0 +1,133 @@
+[
+  {
+    "op": "material tank",
+    "input": {
+      "command_id": "materials-only-1",
+      "actor": "调度员",
+      "at": "2026-01-08T08:00:00Z",
+      "received_at": "2026-01-08T08:00:00Z",
+      "expected_version": 0,
+      "tank": "独立料罐",
+      "capacity": 10000
+    }
+  },
+  {
+    "op": "material receive",
+    "input": {
+      "command_id": "materials-only-2",
+      "actor": "调度员",
+      "at": "2026-01-08T08:00:00Z",
+      "received_at": "2026-01-08T08:00:00Z",
+      "expected_version": 0,
+      "batch": "独立料盐",
+      "grams": 2000,
+      "salt": 2000,
+      "category": "salt"
+    }
+  },
+  {
+    "op": "material receive",
+    "input": {
+      "command_id": "materials-only-3",
+      "actor": "调度员",
+      "at": "2026-01-08T08:00:00Z",
+      "received_at": "2026-01-08T08:00:00Z",
+      "expected_version": 0,
+      "batch": "独立料水",
+      "grams": 8000,
+      "salt": 0,
+      "category": "water"
+    }
+  },
+  {
+    "op": "material mix",
+    "input": {
+      "command_id": "materials-only-4",
+      "actor": "调度员",
+      "at": "2026-01-08T08:00:00Z",
+      "received_at": "2026-01-08T08:00:00Z",
+      "expected_version": 0,
+      "batch": "独立料",
+      "tank": "独立料罐",
+      "category": "盐水",
+      "loss": 1000,
+      "min_concentration": 1950,
+      "max_concentration": 2050,
+      "tolerance": 40,
+      "inputs": [
+        {
+          "batch": "独立料盐",
+          "grams": 2000
+        },
+        {
+          "batch": "独立料水",
+          "grams": 8000
+        }
+      ]
+    }
+  },
+  {
+    "op": "material qc",
+    "input": {
+      "command_id": "materials-only-5",
+      "actor": "调度员",
+      "at": "2026-01-08T08:01:00Z",
+      "received_at": "2026-01-08T08:01:00Z",
+      "expected_version": 1,
+      "batch": "独立料",
+      "concentration": 2000
+    },
+    "code": "QC_PASSED"
+  },
+  {
+    "op": "material qc",
+    "input": {
+      "command_id": "materials-only-6",
+      "actor": "调度员",
+      "at": "2026-01-08T08:04:00Z",
+      "received_at": "2026-01-08T08:04:00Z",
+      "expected_version": 2,
+      "batch": "独立料",
+      "concentration": 2100
+    },
+    "code": "QC_FAILED"
+  },
+  {
+    "op": "material thaw",
+    "input": {
+      "command_id": "materials-only-7",
+      "actor": "调度员",
+      "at": "2026-01-08T08:05:00Z",
+      "received_at": "2026-01-08T08:05:00Z",
+      "expected_version": 4,
+      "batch": "独立料",
+      "qc": "materials-only-6"
+    },
+    "error": "STATE_CONFLICT"
+  },
+  {
+    "op": "material qc",
+    "input": {
+      "command_id": "materials-only-8",
+      "actor": "调度员",
+      "at": "2026-01-08T08:06:00Z",
+      "received_at": "2026-01-08T08:06:00Z",
+      "expected_version": 4,
+      "batch": "独立料",
+      "concentration": 2000
+    },
+    "code": "QC_PASSED"
+  },
+  {
+    "op": "material thaw",
+    "input": {
+      "command_id": "materials-only-9",
+      "actor": "调度员",
+      "at": "2026-01-08T08:06:00Z",
+      "received_at": "2026-01-08T08:06:00Z",
+      "expected_version": 5,
+      "batch": "独立料",
+      "qc": "materials-only-8"
+    }
+  }
+]
