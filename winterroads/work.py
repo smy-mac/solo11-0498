@@ -5,6 +5,13 @@ from .store import Rejected, covers, identity, integer, overlap, require
 
 LIVE = {'active', 'paused', 'blocked'}
 
+# 交接选择的稳定优先原则：在接班窗口、班次分钟、预计刀耗、材料与路线接续全部
+# 可兑现的有序子集中，先最大化本班仍能完成的剩余里程；里程相同时沿原派工顺序
+# 优先保留更靠前的项，再比较分钟与掩码，保证同一台账永远得到同一安排。
+HANDOVER_PRINCIPLE = 'max_remaining_meters'
+PRIORITY_RELEASE = 'HANDOVER_PRIORITY'
+LATE_RELEASE = 'LATE_FACT_RELEASED'
+
 
 def vehicle(s, p):
     s.create('vehicle', p['vehicle'], dict(capacity=integer(p['capacity'], 1), blade=None, shift=None))
@@ -113,6 +120,86 @@ def plan(s, v, shift, items, exclude=None):
         verified.append(dict(item, reserved=grams, rule=rule['id']))
         earlier = item
     return verified
+
+
+def project_options(s, order, key):
+    """按实际回执把一张原派工的每个作业项投影为当前剩余义务单元，保持原顺序。
+
+    已被回执全覆盖的项没有剩余片段，不出现在候选中；每个候选保留原义务身份
+    （obligation 不变）与原始作业项来源。
+    """
+    options = []
+    for index, item in enumerate(order['items']):
+        pieces = remaining(s, dict(order, items=[item]), f'{key}/probe{index}', {})
+        if not pieces:
+            continue
+        options.append(dict(index=index, obligation=item['obligation'], source_item=item['item'],
+                           source=item, pieces=pieces,
+                           meters=sum(p['end'] - p['start'] for p in pieces),
+                           minutes=sum(p['remaining_minutes'] for p in pieces)))
+    return options
+
+
+def selection_items(options, positions, prefix):
+    """把选中的义务单元按原顺序展平成派工项，并分配接班派工内的稳定项标识。"""
+    items, seq = [], 0
+    for oi in positions:
+        for piece in options[oi]['pieces']:
+            seq += 1
+            items.append(dict(piece, item=f'{prefix}/{seq}'))
+    return items
+
+
+def choose_selection(s, v, shift, options, exclude=None, prefix='selection'):
+    """枚举沿原作业顺序的全部可选子集，用 plan 逐项核验后按稳定原则取最优。
+
+    全局里程最大的可行安排天然满足“保留所选全部项还能多接一项就不得定稿”：
+    任何可行的单项扩展都会增加正里程，不可能击败当前最大值。返回完整候选
+    台账（含每个子集的核验码）与每个义务单元的单独可行性，供交接回执说明
+    每段被继承还是释放及其原因。
+    """
+    n = len(options)
+    candidates, feasible = [], []
+    singleton = {}
+    for mask in range(1 << n):
+        positions = [oi for oi in range(n) if (mask >> oi) & 1]
+        chosen = [options[oi]['obligation'] for oi in positions]
+        meters = sum(options[oi]['meters'] for oi in positions)
+        minutes = sum(options[oi]['minutes'] for oi in positions)
+        items = selection_items(options, positions, f'{prefix}/m{mask}')
+        if not items:
+            entry = dict(mask=mask, positions=positions, obligations=chosen, meters=0, minutes=0,
+                        feasible=True, code=None, message=None, empty=True)
+            candidates.append(entry)
+            feasible.append((mask, positions, entry))
+            continue
+        try:
+            plan(s, v, shift, items, exclude)
+        except Rejected as exc:
+            entry = dict(mask=mask, positions=positions, obligations=chosen, meters=meters, minutes=minutes,
+                         feasible=False, code=exc.code, message=str(exc))
+            candidates.append(entry)
+            if len(positions) == 1:
+                singleton[positions[0]] = dict(code=exc.code, message=str(exc))
+            continue
+        entry = dict(mask=mask, positions=positions, obligations=chosen, meters=meters, minutes=minutes,
+                     feasible=True, code=None, message=None)
+        candidates.append(entry)
+        feasible.append((mask, positions, entry))
+        if len(positions) == 1:
+            singleton[positions[0]] = dict(code=None, message=None)
+
+    def rank(row):
+        mask, positions, entry = row
+        inclusion = tuple(1 if (mask >> oi) & 1 else 0 for oi in range(n))
+        earliest_first = tuple(0 if bit else 1 for bit in inclusion)
+        return (-entry['meters'], entry['minutes'], earliest_first, mask)
+
+    mask, positions, winner = min(feasible, key=rank)
+    return dict(principle=HANDOVER_PRINCIPLE,
+                tie_break='剩余里程降序；同里程沿原顺序优先靠前段；预留分钟升序；掩码升序',
+                candidates=candidates, chosen_positions=positions, chosen_mask=mask,
+                winner=winner, singleton=singleton)
 
 
 def new_items(key, items):
@@ -290,12 +377,18 @@ def receipt(s, p):
     if batch and updated['status'] in LIVE and material.reserved(s, v['id'], batch) > material.balance(s, location, batch)[0]:
         updated = s.put('order', updated['id'], dict(updated, status='blocked', reason='STOCK_SHORT',
                         items=[dict(i, reserved=0) if i['batch'] == batch else i for i in updated['items']]))
+    adjustment = None
+    if updated['status'] == 'replaced' and updated.get('successor'):
+        adjustment = adjust_handover_successor(s, updated, key)
+    adjusted_orders = {adjustment['order']} if adjustment else set()
     for other in orders(s, v['id']):
-        if other['id'] != updated['id'] and (not settled or violation or grams or passes or consumed > shift['budget']):
+        if other['id'] != updated['id'] and other['id'] not in adjusted_orders and (
+                not settled or violation or grams or passes or consumed > shift['budget']):
             s.put('order', other['id'], dict(other, status='blocked', reason='LATE_FACT_REVALIDATE',
                                             items=[dict(i, reserved=0) for i in other['items']]))
     code = 'RECONCILE_PENDING' if not settled else 'RECEIPT_RECORDED'
-    return {'code': code, 'basis': basis, 'violation': violation, 'reason': reason, 'status': updated['status']}
+    return {'code': code, 'basis': basis, 'violation': violation, 'reason': reason, 'status': updated['status'],
+            'adjustment': adjustment}
 
 
 def reconcile(s, p):
@@ -360,6 +453,75 @@ def remaining(s, order, key, replacements):
                                batch=change.get('batch', i['batch']) if sp else None,
                                minutes=minutes_for_piece, remaining_minutes=minutes_for_piece))
     return result
+
+
+def adjust_handover_successor(s, source, receipt_id=None):
+    """白班原派工在交接后收到补报时，把接班派工按同一义务身份重投影并一起调整。
+
+    只重算交接签认时已由接班派工继承的义务；交接时已释放的段（如被优先原则
+    让出的首段）不会因补报重新占回。剩余项若在当前刀况、分钟或路线下不能全部
+    兑现，复用交接的稳定选择原则保留可兑现子集，其余段明确释放并登记到交接台账。
+    整个调整在补报命令的同一事务内提交。
+    """
+    succ_id = source.get('successor')
+    if not succ_id:
+        return None
+    succ = s.get('order', succ_id, optional=True)
+    if succ is None:
+        return None
+    v = s.get('vehicle', succ['vehicle'])
+    shift = s.get('shift', succ['shift'])
+    inherited = []
+    for i in succ['items']:
+        if i.get('obligation') not in inherited:
+            inherited.append(i['obligation'])
+    source_by_ob = {i['obligation']: i for i in source['items']}
+    scoped = dict(source, items=[source_by_ob[ob] for ob in inherited if ob in source_by_ob])
+    if not scoped['items']:
+        return None
+    options = project_options(s, scoped, f'{succ_id}/adjust')
+    report = choose_selection(s, v, shift, options, exclude=succ_id, prefix=succ_id)
+    positions = report['chosen_positions']
+    chosen_set = set(positions)
+    dropped = [oi for oi in range(len(options)) if oi not in chosen_set]
+    kept_items = []
+    released = []
+    detached = None
+    if positions:
+        final_items = selection_items(options, positions, succ_id)
+        kept_items = plan(s, v, shift, final_items, succ_id)
+        s.put('order', succ_id, dict(succ, items=kept_items, status='active', reason=None))
+        state = 'active'
+    else:
+        s.put('order', succ_id, dict(succ, items=[dict(i, reserved=0) for i in succ['items']],
+                                     status='released', reason='HANDOVER_UNAVAILABLE'))
+        state = 'released'
+    if dropped:
+        detached = f'{succ_id}/late-released/{receipt_id or s.seq}'
+        s.create('order', detached, dict(succ, predecessor=source['id'], shift=shift['id'],
+                                         items=[dict(options[oi]['source'], reserved=0) for oi in dropped],
+                                         status='released', reason=LATE_RELEASE, adjusted_by=receipt_id))
+        for oi in dropped:
+            opt = options[oi]
+            code = (report['singleton'].get(oi) or {}).get('code') or PRIORITY_RELEASE
+            released.append(dict(obligation=opt['obligation'], order=detached, status='released',
+                                 reason=code, meters=opt['meters'], reserved_minutes=0))
+    handover = next((h for h in s.all('handover') if succ_id in (h.get('successors') or [])), None)
+    if handover is not None:
+        log = list(handover.get('adjustments') or [])
+        log.append(dict(at=s.at, receipt=receipt_id, successor=succ_id, state=state,
+                        kept=[i['obligation'] for i in kept_items], released=released,
+                        reserved_minutes=sum(i['remaining_minutes'] for i in kept_items)))
+        s.put('handover', handover['id'], dict(handover, adjustments=log))
+    return dict(code='HANDOVER_ADJUSTED', order=succ_id, state=state, principle=HANDOVER_PRINCIPLE,
+                items=[dict(item=i['item'], obligation=i['obligation'], direction=i['direction'],
+                            start=i['start'], end=i['end'], meters=i['end'] - i['start'],
+                            remaining_minutes=i['remaining_minutes'], reserved=i['reserved'])
+                       for i in kept_items], released=released,
+                candidate=dict(chosen=report['winner']['obligations'],
+                               candidates=[dict(obligations=c['obligations'], meters=c['meters'],
+                                                minutes=c['minutes'], feasible=c['feasible'], code=c['code'])
+                                           for c in report['candidates'] if c['obligations']]))
 
 
 def resume(s, p):
