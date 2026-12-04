@@ -37,6 +37,7 @@ def show(s, kind, key, at=None, known=None, cutoff=None):
     result = dict(code='SHOWN', entity=key, version=entity['version'], data=entity, basis=[])
     if kind == 'batch':
         result.update(stock=inventory(s, batch=key), descendants=sorted(material.descendants(s, key)-{key}),
+                      origins=sorted(material.origins(s, key)),
                       qc=[q for q in s.all('qc') if q['batch'] == key], thaws=[r for r in s.all('thaw') if r['batch'] == key],
                       receipts=[r for r in s.all('receipt') if r['batch'] == key],
                       allocations=[r for r in s.all('allocation') if r['batch'] == key],
@@ -95,7 +96,8 @@ def verify(s):
         pair[1] += salt
         if m['reason'] in {'spread_use','receipt_reverse'}:
             receipt_postings[m['reference'],m['reason']].append((m['location'],m['batch'],m['grams'],salt))
-        if m['reason'] in {'load_in','load_out','return_in','return_out','mix_input','mix_output'}:
+        if m['reason'] in {'load_in','load_out','return_in','return_out','mix_input','mix_output',
+                           'blend_input','blend_output'}:
             group = groups[m['seq'],m['reference']]
             group[0] += m['grams']
             group[1] += salt

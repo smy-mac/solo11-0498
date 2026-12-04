@@ -25,6 +25,7 @@ for group, entries in {
         ('tank',material.tank,'tank','tank','登记储位'),
         ('receive',material.receive,'batch','batch','接收原料'),
         ('mix',material.mix,'batch','batch','混配并记录投料损耗'),
+        ('blend',material.blend,'batch','batch','合格余液无损再配入账'),
         ('qc',material.qc,'batch','batch','录入质检或复检'),
         ('load',material.load,'vehicle','vehicle','给车装料'),
         ('return',material.return_material,'vehicle','vehicle','退料并建立新批次'),

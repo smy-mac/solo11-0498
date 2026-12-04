@@ -47,13 +47,14 @@ python3 -B -m unittest
 | `material tank` | `tank, capacity`，可选 `isolated`。主实体为储位。 |
 | `material receive` | `batch, category`（`salt` 或 `water`）、`grams, salt`。主实体为批次。 |
 | `material mix` | `batch, tank, category, inputs`（每项 `batch, grams`）、`loss, min_concentration, max_concentration, tolerance`。主实体为新批次。 |
+| `material blend` | `batch, tank, category, grams, sources`（每项 `tank, batch, max_grams`）、`min_concentration, max_concentration, tolerance, max_batches`。主实体为新批次。 |
 | `material qc` | `batch, concentration`，可选 `sample_at, qc`。主实体为批次。 |
 | `material load` | `batch, tank, vehicle, grams, directions`。主实体为车辆。 |
 | `material return` | `batch, vehicle, grams, tank, return_batch`。主实体为车辆。 |
 | `material freeze` | `batch`。主实体为批次。 |
 | `material thaw` | `batch, qc`。主实体为批次。 |
 
-原料与产量通过投料、产出和损耗相连。成品状态为 `pending` → `released`，冻结后为 `frozen` → 新合格质检 → 显式解冻 → `released`。车罐预留影响可分配量，账面实物随装车、撒布及退料流动。退料形成独立批次，冻结退料进入隔离储位。
+原料与产量通过投料、产出和损耗相连。成品状态为 `pending` → `released`，冻结后为 `frozen` → 新合格质检 → 显式解冻 → `released`。车罐预留影响可分配量，账面实物随装车、撒布及退料流动。退料形成独立批次，冻结退料进入隔离储位。再配批按申请上限从非隔离罐取已放行同类成品无损入账，候选来源与实际投料都随批次留存；沿退料与再配批上溯至最初制备批（投料为零的来源不计入 `max_batches`），冻结沿同一关系下溯。
 
 ### 作业命令输入
 

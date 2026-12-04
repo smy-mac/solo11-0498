@@ -183,6 +183,149 @@ class CLI(unittest.TestCase):
         self.assertEqual(sum(i['clear']['confirmed_m'] for i in audit['services']),200)
 
 
+    def prepare_sources(self):
+        self.change('road configure',0,0,direction='冷路',length=200,physical_width=450,single_width=200,
+                    normal_width=300,max_snow=2,evidence_minutes=120,allowed_materials=['盐水'],valid_from=at(0))
+        for tank in ('丁罐','乙罐','丙罐','退料罐','新罐'):
+            self.change('material tank',0,0,tank=tank,capacity=5000)
+        for batch,grams,salt,category in (('丁盐',200,200,'salt'),('丁水',800,0,'water'),
+                                          ('乙盐',50,50,'salt'),('乙水',450,0,'water'),
+                                          ('丙盐',150,150,'salt'),('丙水',350,0,'water')):
+            self.change('material receive',0,0,batch=batch,grams=grams,salt=salt,category=category)
+        for batch,tank,conc,inputs in (('丁','丁罐',2000,(('丁盐',200),('丁水',800))),
+                                       ('乙','乙罐',1000,(('乙盐',50),('乙水',450))),
+                                       ('丙','丙罐',3000,(('丙盐',150),('丙水',350)))):
+            self.change('material mix',1,0,batch=batch,tank=tank,category='盐水',loss=0,
+                        min_concentration=conc,max_concentration=conc,tolerance=0,
+                        inputs=[dict(batch=b,grams=g) for b,g in inputs])
+            self.change('material qc',2,1,batch=batch,concentration=conc)
+        self.change('work vehicle',0,0,vehicle='退车',capacity=2000)
+        self.change('work vehicle',0,0,vehicle='撒车',capacity=2000)
+        self.change('material load',3,1,batch='丁',tank='丁罐',vehicle='退车',grams=500,directions=['冷路'])
+        ret = self.change('material return',4,2,batch='丁',vehicle='退车',grams=400,tank='退料罐',return_batch='甲')
+        self.assertEqual(ret['code'],'RETURN_PENDING')
+        self.change('material qc',5,1,batch='甲',concentration=2000)
+
+    def blend_body(self, batch, limit):
+        return dict(command_id=f'再配{batch}', actor='测试调度', at=at(6), received_at=at(6), expected_version=0,
+                    batch=batch, tank='新罐', category='盐水', grams=1000,
+                    min_concentration=2000, max_concentration=2000, tolerance=0, max_batches=limit,
+                    sources=[dict(tank='退料罐',batch='甲',max_grams=400),
+                             dict(tank='乙罐',batch='乙',max_grams=500),
+                             dict(tank='丙罐',batch='丙',max_grams=500)])
+
+    def spread_new_batch(self, batch):
+        self.change('material qc',7,1,batch=batch,concentration=2000)
+        self.change('work shift-open',8,0,shift='撒班',vehicle='撒车',crew='撒员',end_at=at(68),budget=60)
+        self.change('material load',9,2,batch=batch,tank='新罐',vehicle='撒车',grams=1000,directions=['冷路'])
+        self.change('work dispatch',10,0,order='撒单',vehicle='撒车',shift='撒班',items=[
+            dict(direction='冷路',start=0,end=100,minutes=10,grams=600,batch=batch),
+            dict(direction='冷路',start=100,end=200,minutes=10,grams=400,batch=batch)])
+        self.change('road observe',11,1,direction='冷路',start=0,end=200,width=330,snow=0,ice=False)
+        fact = self.change('work receipt',12,1,order='撒单',item='撒单/1',start=0,end=100,
+                           start_at=at(10),end_at=at(11),minutes=5,receipt='先撒',
+                           spread='success',grams=600,batch=batch)
+        self.assertEqual(fact['code'],'RECEIPT_RECORDED')
+        decision = self.change('road assess',13,1,direction='冷路')
+        self.assertEqual(decision['decisions'][0]['state'],'normal')
+
+    def test_blend_consumes_return_within_limit_and_freeze_traces_spread(self):
+        self.prepare_sources()
+        body = self.blend_body('新甲',3)
+        first = self.call('material','blend',body=body)
+        self.assertEqual(first['code'],'BLENDED_PENDING')
+        self.assertEqual((first['grams'],first['salt']),(1000,'200'))
+        self.assertEqual(first['basis'],[dict(tank='退料罐',batch='甲',grams=400,salt='80'),
+                                         dict(tank='乙罐',batch='乙',grams=300,salt='30'),
+                                         dict(tank='丙罐',batch='丙',grams=300,salt='90')])
+        self.assertEqual(self.call('material','blend',body=body),first)
+        self.assertEqual(self.call('show','tank','乙罐')['stock'][0]['grams'],200)
+        self.assertEqual(self.call('show','tank','退料罐')['stock'][0]['grams'],0)
+        self.spread_new_batch('新甲')
+        freeze = self.change('material freeze',14,2,batch='丁')
+        self.assertEqual(freeze['basis'],['材料/新甲/先撒'])
+        state = self.call('show','batch','丁')
+        self.assertEqual(state['descendants'],['新甲','甲'])
+        new = self.call('show','batch','新甲')
+        self.assertEqual(new['data']['status'],'frozen')
+        self.assertEqual(new['data']['parents'],['甲','乙','丙'])
+        self.assertEqual(new['origins'],['丁','丙','乙'])
+        self.assertEqual([r['grams'] for r in new['receipts']],[600])
+        stock = {r['location']:r for r in new['stock']}
+        self.assertEqual((stock['vehicle/撒车']['grams'],stock['vehicle/撒车']['available']),(400,0))
+        order = self.call('show','order','撒单')['data']
+        self.assertEqual((order['status'],order['reason']),('blocked','MATERIAL_FROZEN'))
+        self.assertEqual((order['items'][1]['reserved'],order['items'][1]['remaining_grams']),(0,400))
+        self.assertEqual(self.call('show','receipt','先撒')['data']['grams'],600)
+        decision,_ = self.direction('冷路',15,15)
+        self.assertEqual(decision['state'],'closed')
+        self.assertEqual(next(c for c in decision['coverage'] if c['start']==0)['reasons'],['REVIEW_OPEN'])
+        self.assertEqual(next(c for c in decision['coverage'] if c['start']==100)['reasons'],[])
+        audit = self.call('verify')
+        self.assertEqual(audit['errors'],[])
+        positions = {(p['location'],p['batch']):p for p in audit['positions']}
+        self.assertEqual(positions['tank/乙罐','乙']['grams'],200)
+        self.assertEqual(positions['tank/乙罐','乙']['flows']['blend_input'],dict(grams=-300,salt='-30'))
+        self.assertEqual(positions['tank/丙罐','丙']['flows']['blend_input'],dict(grams=-300,salt='-90'))
+        self.assertEqual(positions['tank/退料罐','甲']['flows']['blend_input'],dict(grams=-400,salt='-80'))
+        self.assertEqual(positions['tank/新罐','新甲']['flows']['blend_output'],dict(grams=1000,salt='200'))
+        self.assertEqual(positions['vehicle/撒车','新甲']['flows']['spread_use'],dict(grams=-600,salt='-120'))
+
+    def test_blend_two_batch_limit_leaves_return_and_escapes_freeze(self):
+        self.prepare_sources()
+        first = self.call('material','blend',body=self.blend_body('新乙',2))
+        self.assertEqual(first['code'],'BLENDED_PENDING')
+        self.assertEqual(first['basis'],[dict(tank='乙罐',batch='乙',grams=500,salt='50'),
+                                         dict(tank='丙罐',batch='丙',grams=500,salt='150')])
+        self.assertEqual(self.call('show','tank','退料罐')['stock'][0]['grams'],400)
+        self.spread_new_batch('新乙')
+        freeze = self.change('material freeze',14,2,batch='丁')
+        self.assertEqual(freeze['basis'],[])
+        order = self.call('show','order','撒单')['data']
+        self.assertEqual(order['status'],'active')
+        self.assertEqual(order['items'][1]['reserved'],400)
+        self.assertEqual(self.direction('冷路',15,15)[0]['state'],'normal')
+        new = self.call('show','batch','新乙')
+        self.assertEqual(new['data']['status'],'released')
+        self.assertEqual(new['data']['parents'],['乙','丙'])
+        self.assertEqual([s['batch'] for s in new['data']['sources']],['甲','乙','丙'])
+        self.assertEqual(new['origins'],['丙','乙'])
+        self.assertEqual(self.call('show','batch','丁')['descendants'],['甲'])
+        self.assertEqual(self.call('verify')['errors'],[])
+
+    def test_blend_rejects_infeasible_concentration_and_keeps_balances(self):
+        self.change('material tank',0,0,tank='新罐',capacity=5000)
+        self.change('material tank',0,0,tank='隔离罐',capacity=5000,isolated=True)
+        for name,conc in (('千液',1000),('贰液',2000),('叁液',3000)):
+            salt = conc//100
+            self.change('material tank',0,0,tank=name+'罐',capacity=5000)
+            self.change('material receive',0,0,batch=name+'盐',grams=salt,salt=salt,category='salt')
+            self.change('material receive',0,0,batch=name+'水',grams=100-salt,salt=0,category='water')
+            self.change('material mix',1,0,batch=name,tank=name+'罐',category='盐水',loss=0,
+                        min_concentration=conc,max_concentration=conc,tolerance=0,
+                        inputs=[dict(batch=name+'盐',grams=salt),dict(batch=name+'水',grams=100-salt)])
+            self.change('material qc',2,1,batch=name,concentration=conc)
+        self.change('material tank',0,0,tank='未检罐',capacity=5000)
+        self.change('material receive',0,0,batch='未检盐',grams=20,salt=20,category='salt')
+        self.change('material receive',0,0,batch='未检水',grams=80,salt=0,category='water')
+        self.change('material mix',1,0,batch='未检',tank='未检罐',category='盐水',loss=0,
+                    min_concentration=2000,max_concentration=2000,tolerance=0,
+                    inputs=[dict(batch='未检盐',grams=20),dict(batch='未检水',grams=80)])
+        sources = [dict(tank='千液罐',batch='千液',max_grams=1),
+                   dict(tank='贰液罐',batch='贰液',max_grams=1),
+                   dict(tank='叁液罐',batch='叁液',max_grams=1)]
+        base = dict(tank='新罐',category='盐水',grams=1,min_concentration=2500,max_concentration=2500,
+                    tolerance=0,max_batches=3,sources=sources)
+        self.change('material blend',3,0,error='STOCK_SHORT',batch='试料',**base)
+        for name in ('千液','贰液','叁液'):
+            self.assertEqual(self.call('show','tank',name+'罐')['stock'][0]['grams'],100)
+        self.change('material blend',3,0,error='MATERIAL_UNAVAILABLE',batch='试料',
+                    **dict(base,sources=[dict(tank='未检罐',batch='未检',max_grams=1)]))
+        self.change('material blend',3,0,error='INVALID',batch='试料',**dict(base,tank='隔离罐'))
+        self.change('material blend',3,0,error='INVALID',batch='试料',
+                    **dict(base,sources=[dict(tank='隔离罐',batch='未检',max_grams=1)]))
+        self.assertEqual(self.call('verify')['errors'],[])
+
     def test_invalid_input_and_missing_evidence(self):
         self.call('road','configure',body={},error='INVALID')
         self.load('late-ice',2)

@@ -1,4 +1,5 @@
 from fractions import Fraction
+from math import ceil, floor
 
 from . import road
 from .store import identity, integer, require
@@ -84,11 +85,141 @@ def mix(s, p):
     return {'code': 'MIXED_PENDING', 'grams': mass-loss, 'salt': str(kept), 'basis': recipe}
 
 
+def origins(s, key):
+    roots, stack = set(), [key]
+    while stack:
+        b = s.get('batch', stack.pop())
+        if b['kind'] in ('return', 'blend'):
+            stack.extend(b['parents'])
+        else:
+            roots.add(b['id'])
+    return roots
+
+
+def recipe_plan(candidates, target, low, high, limit):
+    """在制备批上限内求整数克配方。取舍固定：退料来源优先，同级按申请顺序，
+    逐路取到全局可行（总量、浓度区间、制备批上限）的最大量。"""
+    order = sorted(range(len(candidates)), key=lambda i: (candidates[i]['kind'] != 'return', i))
+    cands = [candidates[i] for i in order]
+    n = len(cands)
+    suffix = [0] * (n + 1)
+    for i in range(n - 1, -1, -1):
+        suffix[i] = suffix[i + 1] + cands[i]['cap']
+
+    def relaxed(i, grams):
+        pairs = sorted((c['concentration'], c['cap']) for c in cands[i:])
+        def fill(seq):
+            total, left = Fraction(), grams
+            for f, cap in seq:
+                take = min(cap, left)
+                total += f * take
+                left -= take
+            return total
+        return fill(pairs), fill(pairs[::-1])
+
+    def search(i, grams, lo, hi, roots):
+        count = n - i
+        if count == 0:
+            return [] if grams == 0 and lo <= 0 <= hi else None
+        if count == 1:
+            c = cands[i]
+            if 0 <= grams <= c['cap'] and lo <= c['concentration'] * grams <= hi:
+                if grams == 0 or len(roots | c['roots']) <= limit:
+                    return [grams]
+            return None
+        if count == 2:
+            a, b = cands[i], cands[i + 1]
+            lo_x, hi_x = max(0, grams - b['cap']), min(a['cap'], grams)
+            d = a['concentration'] - b['concentration']
+            base = b['concentration'] * grams
+            if d == 0:
+                if not lo <= base <= hi:
+                    return None
+            else:
+                need_lo, need_hi = (lo - base, hi - base) if d > 0 else (hi - base, lo - base)
+                lo_x = max(lo_x, ceil(need_lo / d))
+                hi_x = min(hi_x, floor(need_hi / d))
+            for x in (hi_x, 0):
+                if lo_x <= x <= hi_x:
+                    used = roots | (a['roots'] if x else set()) | (b['roots'] if grams - x else set())
+                    if len(used) <= limit:
+                        return [x, grams - x]
+            return None
+        c = cands[i]
+        lo_x, hi_x = max(0, grams - suffix[i + 1]), min(c['cap'], grams)
+        for x in range(hi_x, lo_x - 1, -1):
+            used = roots | c['roots'] if x else roots
+            if len(used) > limit:
+                continue
+            need = c['concentration'] * x
+            rest_lo, rest_hi = relaxed(i + 1, grams - x)
+            if rest_hi < lo - need or rest_lo > hi - need:
+                continue
+            tail = search(i + 1, grams - x, lo - need, hi - need, used)
+            if tail is not None:
+                return [x] + tail
+        return None
+
+    solved = search(0, target, Fraction(low) * target / 10000, Fraction(high) * target / 10000, set())
+    if solved is None:
+        return None
+    amounts = [0] * n
+    for i, grams in zip(order, solved):
+        amounts[i] = grams
+    return amounts
+
+
+def blend(s, p):
+    key = p['batch']
+    store = s.get('tank', p['tank'])
+    require(not store['isolated'], '混配罐为隔离储位')
+    category = identity(p['category'])
+    target = integer(p['grams'], 1)
+    low, high, tolerance = (integer(p[k]) for k in ('min_concentration', 'max_concentration', 'tolerance'))
+    require(low <= high <= 10000 and tolerance <= 10000, '浓度规格无效')
+    limit = integer(p['max_batches'], 1)
+    sources = p['sources']
+    require(isinstance(sources, list) and sources, '需要来源明细')
+    require(len({identity(e['tank']) for e in sources}) == len(sources) and
+            len({identity(e['batch']) for e in sources}) == len(sources), '来源重复')
+    candidates = []
+    for entry in sources:
+        tank = s.get('tank', entry['tank'])
+        require(not tank['isolated'], '来源罐为隔离储位')
+        b = s.get('batch', entry['batch'])
+        require(b['kind'] != 'raw' and b['status'] == 'released', '来源批次未放行', 'MATERIAL_UNAVAILABLE')
+        require(b['category'] == category, '来源类别不一致')
+        available, salt = balance(s, 'tank/' + tank['id'], b['id'])
+        cap = min(integer(entry['max_grams']), available)
+        if cap:
+            candidates.append(dict(tank=tank['id'], batch=b['id'], kind=b['kind'], cap=cap,
+                                   concentration=salt / available, roots=origins(s, b['id'])))
+    capacity(s, 'tank/' + store['id'], key, target, store['capacity'])
+    amounts = recipe_plan(candidates, target, low, high, limit)
+    require(amounts is not None, '来源上限和制备批上限内无可行配方', 'STOCK_SHORT')
+    recipe = []
+    salt = Fraction()
+    for cand, grams in zip(candidates, amounts):
+        if not grams:
+            continue
+        portion = withdraw(s, 'tank/' + cand['tank'], cand['batch'], grams, 'blend_input', key)
+        recipe.append(dict(tank=cand['tank'], batch=cand['batch'], grams=grams, salt=str(portion)))
+        salt += portion
+    s.create('batch', key, dict(kind='blend', category=category, grams=target, salt=str(salt), status='pending',
+             parents=[r['batch'] for r in recipe], recipe=recipe,
+             sources=[dict(tank=e['tank'], batch=e['batch'], max_grams=integer(e['max_grams'])) for e in sources],
+             origins=sorted({r for c, g in zip(candidates, amounts) if g for r in c['roots']}),
+             max_batches=limit, min_concentration=low, max_concentration=high, tolerance=tolerance, frozen_at=None))
+    move(s, 'tank/' + store['id'], key, target, salt, 'blend_output', key)
+    return {'code': 'BLENDED_PENDING', 'grams': target, 'salt': str(salt), 'basis': recipe}
+
+
 def descendants(s, key):
     affected = {key}
     batches = s.all('batch')
     while True:
-        expanded = affected | {b['id'] for b in batches if b['kind'] == 'return' and affected.intersection(b['parents'])}
+        expanded = affected | {b['id'] for b in batches
+                               if b['kind'] in ('return', 'blend') and affected.intersection(b['parents'])}
         if expanded == affected:
             return affected
         affected = expanded
